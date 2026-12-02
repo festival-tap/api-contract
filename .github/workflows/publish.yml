@@ -4,17 +4,18 @@
 # Purpose:
 #   Publishes immutable, SemVer-versioned contract artifacts whenever a release
 #   tag (v*.*.*) is pushed:
-#     1. Compiles and deploys `com.festivaltap:api-contract:<version>` JAR to
-#        GitHub Packages (consumed by festival-tap/ingress).
-#     2. Creates/updates the GitHub Release and attaches the standalone
-#        `openapi.yaml` specification (consumed by festival-tap/ui & Swagger UI).
+#     1. Compiles, enforces boundaries, and deploys
+#        `com.festivaltap:api-contract:<version>` (Java 24 JPMS record JAR)
+#        to GitHub Packages (consumed by festival-tap/ingress).
+#     2. Creates the GitHub Release and attaches the standalone
+#        `openapi.yaml` specification.
 #
 # Execution Model:
 #   - Extracts `<version>` directly from the Git tag (e.g., `v1.0.0` -> `1.0.0`)
-#     and injects it into pom.xml via `versions:set` so POM version never drifts
-#     from the immutable Git tag.
-#   - Authenticates to GitHub Packages using the built-in `GITHUB_TOKEN`
-#     configured via `actions/setup-java` (`server-id: github`).
+#     and injects it into pom.xml via `versions:set` so POM version matches
+#     the immutable Git tag.
+#   - Authenticates to GitHub Packages using `GITHUB_TOKEN` configured via
+#     `actions/setup-java` (`server-id: github`).
 # ==============================================================================
 
 name: Release — Publish Contract JAR & OpenAPI Spec
@@ -23,6 +24,10 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -36,6 +41,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 24 (Temurin) & GitHub Packages auth
         uses: actions/setup-java@v5
@@ -67,8 +74,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          SPEC_PATH="src/main/resources/openapi.yaml"
+          test -f "${SPEC_PATH}"
           gh release create "${{ steps.semver.outputs.tag }}" \
-            src/main/resources/openapi.yaml \
+            "${SPEC_PATH}" \
             --title "${{ steps.semver.outputs.tag }}" \
-            --notes "Immutable contract release ${{ steps.semver.outputs.tag }} (Java DTOs published to GitHub Packages + standalone OpenAPI 3.0 specification)." \
+            --notes "Immutable contract release ${{ steps.semver.outputs.tag }} (Java 24 JPMS DTO records published to GitHub Packages + standalone OpenAPI 3.0.3 specification)." \
             --verify-tag

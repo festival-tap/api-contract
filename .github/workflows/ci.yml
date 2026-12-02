@@ -3,15 +3,14 @@
 # ==============================================================================
 # Purpose:
 #   Validates the OpenAPI 3.0 contract (src/main/resources/openapi.yaml),
-#   generates pure Jackson DTO classes, and compiles/verifies the Java 24 JAR
-#   on every push and Pull Request to main.
+#   enforces Maven build/dependency rules, generates zero-dependency Java 24
+#   JPMS DTO records, and verifies compilation on pushes and pull requests
+#   to main.
 #
 # Execution Model:
 #   - Uses JDK 24 (Eclipse Temurin) with Maven local repository caching.
-#   - Runs `mvn -B clean verify` to ensure OpenAPI codegen succeeds cleanly
-#     and all generated models compile without errors.
-#   - Does NOT publish artifacts (publishing is strictly gated on SemVer tags
-#     via publish.yml).
+#   - Runs `mvn -B clean verify` to enforce boundaries, run OpenAPI codegen,
+#     and compile the JPMS module without publishing packages.
 # ==============================================================================
 
 name: CI — OpenAPI & DTO Verification
@@ -21,6 +20,10 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -41,5 +44,5 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Validate OpenAPI spec & build DTO JAR
+      - name: Validate OpenAPI spec, enforce rules & build DTO JAR
         run: mvn -B clean verify

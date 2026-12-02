@@ -1,0 +1,18 @@
+package {{package}};
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+{{#models}}
+{{#model}}
+/**
+ * Generated wire DTO from OpenAPI schema {@code {{classname}}}.
+ */
+public record {{classname}}(
+{{#vars}}
+        {{{datatypeWithEnum}}} {{name}}{{^-last}},{{/-last}}
+{{/vars}}
+) {
+}
+{{/model}}
+{{/models}}

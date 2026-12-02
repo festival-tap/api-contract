@@ -1,72 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  ==============================================================================
-  Specification: festival-tap/api-contract Maven Build
-  ==============================================================================
-  Purpose:
-    Generates framework-free Java 24 Jackson DTOs directly from the canonical
-    OpenAPI 3.0 contract (src/main/resources/openapi.yaml) and packages both
-    the compiled DTO classes and the raw specification into an immutable JAR.
-
-  Architectural Boundaries:
-    - Design-first contract: no hand-written DTO classes exist in src/main/java.
-    - Pure wire models only (generateApis=false): zero Spring, JAX-RS, HTTP
-      client, or AWS SDK dependencies leak into the contract artifact.
-    - Consumed downstream by festival-tap/ingress (REST/Lambda translation)
-      and referenced by festival-tap/ui for TypeScript client generation.
-    - Published to GitHub Packages (com.festivaltap:api-contract) on SemVer tags.
-  ==============================================================================
--->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
-                             https://apache.org">
+                             https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.festivaltap</groupId>
     <artifactId>api-contract</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
 
     <name>festival-tap :: api-contract</name>
-    <description>Design-first OpenAPI 3.0 REST specification and generated Java 24 DTOs for festival-tap</description>
-    <url>https://github.com</url>
+    <description>Design-first OpenAPI 3.0 REST specification and generated Java 24 JPMS DTOs for festival-tap</description>
+    <url>https://github.com/festival-tap/api-contract</url>
 
     <properties>
         <maven.compiler.release>24</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-
         <openapi-generator.version>7.12.0</openapi-generator.version>
-        <jackson.version>2.18.3</jackson.version>
-        <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
         <junit.version>5.12.1</junit.version>
     </properties>
 
     <dependencies>
-        <!-- Lightweight Jackson annotations & serialization support for generated DTOs -->
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-annotations</artifactId>
-            <version>${jackson.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <version>${jackson.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.datatype</groupId>
-            <artifactId>jackson-datatype-jsr310</artifactId>
-            <version>${jackson.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.annotation</groupId>
-            <artifactId>jakarta.annotation-api</artifactId>
-            <version>${jakarta.annotation.version}</version>
-        </dependency>
-
-        <!-- Test dependencies -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -79,14 +35,39 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.14.0</version>
-                <configuration>
-                    <release>${maven.compiler.release}</release>
-                </configuration>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>enforce-contract-boundaries</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireReleaseVersion>
+                                    <message>SNAPSHOT versions are not allowed for festival-tap/api-contract; use a release version such as 1.0.0.</message>
+                                </requireReleaseVersion>
+                                <requireJavaVersion>
+                                    <version>[24,)</version>
+                                </requireJavaVersion>
+                                <bannedDependencies>
+                                    <searchTransitive>true</searchTransitive>
+                                    <message>api-contract must stay 100% framework- and reflection-free.</message>
+                                    <excludes>
+                                        <exclude>com.fasterxml.jackson.*:*</exclude>
+                                        <exclude>com.google.code.gson:*</exclude>
+                                        <exclude>org.springframework:*</exclude>
+                                        <exclude>jakarta.annotation:*</exclude>
+                                        <exclude>jakarta.validation:*</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
-            <!-- Generate pure Java DTOs from OpenAPI 3.0 spec -->
             <plugin>
                 <groupId>org.openapitools</groupId>
                 <artifactId>openapi-generator-maven-plugin</artifactId>
@@ -102,22 +83,33 @@
                             <generatorName>java</generatorName>
                             <library>native</library>
                             <modelPackage>com.festivaltap.contract.dto</modelPackage>
+                            <templateDirectory>${project.basedir}/src/main/openapi-templates</templateDirectory>
                             <generateApis>false</generateApis>
                             <generateModels>true</generateModels>
                             <generateApiTests>false</generateApiTests>
                             <generateModelTests>false</generateModelTests>
                             <generateApiDocumentation>false</generateApiDocumentation>
                             <generateModelDocumentation>false</generateModelDocumentation>
+                            <generateSupportingFiles>false</generateSupportingFiles>
                             <configOptions>
                                 <sourceFolder>src/gen/java/main</sourceFolder>
                                 <dateLibrary>java8</dateLibrary>
-                                <useJakartaEe>true</useJakartaEe>
                                 <openApiNullable>false</openApiNullable>
-                                <serializableModel>true</serializableModel>
+                                <useBeanValidation>false</useBeanValidation>
+                                <performBeanValidation>false</performBeanValidation>
                             </configOptions>
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.0</version>
+                <configuration>
+                    <release>${maven.compiler.release}</release>
+                </configuration>
             </plugin>
 
             <plugin>
@@ -132,7 +124,7 @@
         <repository>
             <id>github</id>
             <name>GitHub Packages (festival-tap)</name>
-            <url>https://github.com</url>
+            <url>https://maven.pkg.github.com/festival-tap/api-contract</url>
         </repository>
     </distributionManagement>
 </project>

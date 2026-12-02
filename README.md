@@ -1,8 +1,8 @@
 # festival-tap/api-contract
 
-Design-first **OpenAPI 3.0** REST specification and generated data-transfer models for the **[festival-tap](https://github.com)** platform.
+Design-first **OpenAPI 3.0** REST specification and zero-dependency **Java 24 JPMS** data-transfer records (`com.festivaltap.contract`) for the **[festival-tap](https://github.com/festival-tap)** platform.
 
-This repository defines the **shared wire protocol** between the web client (`ui`) and HTTP ingress adapters (`ingress`). Neither side hand-writes request/response payloads—all models are generated directly from the OpenAPI specification and published as immutable versioned artifacts.
+This repository defines the **shared HTTP wire protocol** between the web client (`ui`) and REST/Lambda ingress adapters (`ingress`). Neither side hand-writes request or response payloads—all wire models are generated directly from `openapi.yaml` during build and published as immutable, versioned artifacts.
 
 ---
 
@@ -13,7 +13,8 @@ This repository defines the **shared wire protocol** between the web client (`ui
 
 * [Contract Principles](#contract-principles)
 * [Repository Structure](#repository-structure)
-* [API Overview](#api-overview)
+* [Generated Wire DTOs & JPMS Module](#generated-wire-dtos--jpms-module)
+* [API Endpoints](#api-endpoints)
 * [Downstream Consumers](#downstream-consumers)
 * [Local Build & Validation](#local-build--validation)
 * [Packaging & Release Governance](#packaging--release-governance)
@@ -23,9 +24,11 @@ This repository defines the **shared wire protocol** between the web client (`ui
 
 ## Contract Principles
 
-* **Design-First Schema Ownership:** Every REST endpoint, HTTP status code, header (`X-Festival-Pass`), and JSON payload is authored in OpenAPI 3.0 before backend or frontend implementation begins.
-* **Zero Hand-Written DTOs:** Java 24 records/DTOs and TypeScript interfaces are generated automatically from `src/main/resources/openapi.yaml` during build, eliminating serialization drift.
-* **Complementary to Consumer-Driven Contracts (`Pact`):** `api-contract` defines the **structural schema** (what is valid), while Pact tests in `ui` and `ingress` verify the **behavioral interaction** (what endpoints and fields are actually used).
+* **Design-First Schema Ownership:** Every REST endpoint, HTTP status code, parameter, and JSON payload is authored in `src/main/resources/openapi.yaml` before backend or frontend implementation begins.
+* **Zero Hand-Written Wire DTOs:** Pure Java 24 `record` types and TypeScript interfaces are generated automatically from `openapi.yaml` during the Maven build (`generate-sources`), eliminating serialization drift.
+* **Zero Framework & Reflection Bloat:** Custom Mustache templates (`src/main/openapi-templates/model.mustache`) emit plain JDK `record` classes without Jackson, Gson, Jakarta, Spring, or validation annotations. `maven-enforcer-plugin` mechanically enforces Java 24+, release versioning, and zero transitive framework dependencies.
+* **Strict JPMS Encapsulation:** Packaged as a named Java module (`com.festivaltap.contract`) exporting only `com.festivaltap.contract.dto`.
+* **Complementary to Consumer-Driven Contracts (`Pact`):** `api-contract` governs the **structural wire schema** (what is valid on the wire), while consumer/provider tests in `ui` and `ingress` verify **behavioral interactions**.
 
 ---
 
@@ -35,54 +38,85 @@ This repository defines the **shared wire protocol** between the web client (`ui
 api-contract/
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                     # OpenAPI linting, breaking-change & DTO build checks
-│       └── publish.yml                # Publishes versioned DTO JAR to GitHub Packages on tag
+│       ├── ci.yml                     # OpenAPI validation & Java 24 JPMS DTO build checks
+│       └── publish.yml                # Publishes versioned JAR to GitHub Packages & attaches openapi.yaml on tag
 ├── src/
 │   └── main/
+│       ├── java/
+│       │   └── module-info.java       # JPMS descriptor exporting com.festivaltap.contract.dto
+│       ├── openapi-templates/
+│       │   └── model.mustache         # Custom template generating pure Java 24 records
 │       └── resources/
-│           └── openapi.yaml           # Canonical OpenAPI 3.0 specification
+│           └── openapi.yaml           # Canonical OpenAPI 3.0.3 specification
 ├── .gitignore
 ├── LICENSE
-├── pom.xml                            # Maven OpenAPI Generator build (Java 24 DTOs)
+├── pom.xml                            # Maven build (Enforcer + OpenAPI Generator + Java 24 JPMS)
 └── README.md
 ```
 
 ---
 
-## API Overview
+## Generated Wire DTOs & JPMS Module
 
-| Method | Path | Auth / Header | Behavioral Spec (`user-stories`) | Summary |
+* **Maven Coordinates:** `com.festivaltap:api-contract`
+* **JPMS Module Name:** `com.festivaltap.contract`
+* **Exported Package:** `com.festivaltap.contract.dto`
+* **Bundled Resource:** `/openapi.yaml` (at JAR root)
+
+| Generated Record | OpenAPI Schema | Record Components |
+| :--- | :--- | :--- |
+| **`ApiCreateDispenserRequest`** | `ApiCreateDispenserRequest` | `Double flowVolume` |
+| **`ApiDispenser`** | `ApiDispenser` | `String id`, `Double flowVolume`, `String status`, `OffsetDateTime createdAt`, `OffsetDateTime updatedAt`, `Double totalSpent` |
+| **`ApiStatusChangeRequest`** | `ApiStatusChangeRequest` | `String status`, `OffsetDateTime updatedAt` |
+| **`ApiSpendingResponse`** | `ApiSpendingResponse` | `Double amount`, `List<ApiUsageLine> usages` |
+| **`ApiUsageLine`** | `ApiUsageLine` | `OffsetDateTime openedAt`, `OffsetDateTime closedAt`, `Double flowVolume`, `Double totalSpent` |
+| **`ApiErrorResponse`** | `ApiErrorResponse` | `String error`, `String message`, `Integer statusCode`, `OffsetDateTime timestamp` |
+
+---
+
+## API Endpoints
+
+Base server URL: `http://localhost:8080/api/v1`
+
+| Method | Path | Operation ID | Responses | Summary |
 | :--- | :--- | :--- | :--- | :--- |
-| **`POST`** | `/api/v1/dispenser` | Admin Auth | `us-01`, `us-06` | Register a new beer dispenser (`flow_volume`, pricing). |
-| **`GET`** | `/api/v1/dispenser` | `X-Festival-Pass` | `us-02`, `us-07` | List all active dispensers and live pricing. |
-| **`PUT`** | `/api/v1/dispenser/{id}/status` | `X-Festival-Pass` | `us-03`, `us-04`, `us-07` | Open or close a tap (`0.15 L` automatic safety shut-off). |
-| **`GET`** | `/api/v1/dispenser/{id}/spending` | Admin Auth | `us-05`, `us-06` | Retrieve dispensed volume and revenue totals from event replay. |
+| **`POST`** | `/dispenser` | `createTap` | `201` (`ApiDispenser`), `400` (`ApiErrorResponse`) | Create a new beer dispenser (`flow_volume`). |
+| **`GET`** | `/dispenser` | `listTaps` | `200` (`ApiDispenser[]`) | List all dispensers. |
+| **`PUT`** | `/dispenser/{id}/status` | `changeTapStatus` | `204`, `400`, `404`, `409` (`ApiErrorResponse`) | Open or close a dispenser (`status`, `updated_at`). |
+| **`GET`** | `/dispenser/{id}/spending` | `getTapSpending` | `200` (`ApiSpendingResponse`), `404` (`ApiErrorResponse`) | Retrieve total billing amount and per-pour usage lines. |
 
-*(Exact paths and schemas are governed by `src/main/resources/openapi.yaml`.)*
+*(Exact parameter constraints, formats, and required properties are governed by `src/main/resources/openapi.yaml`.)*
 
 ---
 
 ## Downstream Consumers
 
-* **`festival-tap/ingress`:** Imports the published Java DTO JAR from **GitHub Packages** to deserialize incoming HTTP/API Gateway requests and serialize responses cleanly without coupling to `core` domain types.
-* **`festival-tap/ui`:** Generates TypeScript API models and HTTP client services directly from `openapi.yaml` for the Angular 21 self-service bar and admin dashboard.
-* **`festival-tap/user-stories`:** Validates all endpoints black-box over HTTPS against the documented request/response payloads.
+* **`festival-tap/ingress`:** Requires `com.festivaltap.contract` in `module-info.java` to parse incoming HTTP/API Gateway JSON payloads into `com.festivaltap.contract.dto` records and translate them to/from `festival-tap/ports` commands and DTOs without coupling to `core` internals.
+* **`festival-tap/ui`:** Consumes the standalone `openapi.yaml` release asset to generate TypeScript API models and HTTP client services.
+* **`festival-tap/user-stories`:** Validates all endpoints black-box over HTTP against the documented request/response payloads.
 
 ---
 
 ## Local Build & Validation
 
-Validate the OpenAPI specification and compile the generated Java 24 DTO classes locally:
+Enforce dependency boundaries, generate the Java 24 `record` DTOs, and verify JPMS compilation locally:
 
 ```bash
-mvn clean verify
+mvn -B clean verify
 ```
 
-Generated Java sources are output to `target/generated-sources/openapi`.
+To install `com.festivaltap:api-contract` into your local Maven repository (`~/.m2`) for local development in `festival-tap/ingress`:
+
+```bash
+mvn -B clean install
+```
+
+Generated Java sources are written to `target/generated-sources/openapi/src/gen/java/main/com/festivaltap/contract/dto`.
 
 ---
 
 ## Packaging & Release Governance
 
-* **Semantic Versioning (`SemVer`):** Breaking schema or endpoint changes increment `MAJOR`; backward-compatible field or endpoint additions increment `MINOR`; documentation or validation refinements increment `PATCH`.
-* **Immutable Package Publishing:** Pushing a version tag (`v1.0.0`) triggers GitHub Actions to publish an immutable JAR (`com.festivaltap:api-contract`) to **GitHub Packages** and attach the standalone `openapi.yaml` artifact to the GitHub Release.
+* **Semantic Versioning (`SemVer`):** Breaking schema or endpoint changes increment `MAJOR`; backward-compatible field or endpoint additions increment `MINOR`; documentation or description refinements increment `PATCH`.
+* **Release-Only Versioning:** `maven-enforcer-plugin` rejects `-SNAPSHOT` versions; `pom.xml` carries an explicit release version (e.g., `1.0.0`) overridden from the Git tag in CI.
+* **Immutable Package Publishing:** Pushing a SemVer tag (`v1.0.0`) triggers `.github/workflows/publish.yml` to deploy `com.festivaltap:api-contract:<version>` to **GitHub Packages** (`https://maven.pkg.github.com/festival-tap/api-contract`) and attach the standalone `openapi.yaml` file to the corresponding GitHub Release.
