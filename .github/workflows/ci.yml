@@ -1,16 +1,14 @@
 # ==============================================================================
-# Specification: festival-tap/api-contract CI Pipeline
+# BUILD & ARCHITECTURE CONTRACT: festival-tap/api-contract (com.festivaltap.contract)
 # ==============================================================================
-# Purpose:
-#   Validates the OpenAPI 3.0 contract (src/main/resources/openapi.yaml),
-#   enforces Maven build/dependency rules, generates zero-dependency Java 24
-#   JPMS DTO records, and verifies compilation on pushes and pull requests
-#   to main.
 #
-# Execution Model:
-#   - Uses JDK 24 (Eclipse Temurin) with Maven local repository caching.
-#   - Runs `mvn -B clean verify` to enforce boundaries, run OpenAPI codegen,
-#     and compile the JPMS module without publishing packages.
+# - Artifact & Module: com.festivaltap:api-contract | JPMS: com.festivaltap.contract
+# - Target Runtime:    Java 24 (--release 24)
+# - Package Registry:  GitHub Packages (https://maven.pkg.github.com/festival-tap/api-contract)
+# - Module Boundary:   module-info.java exports only com.festivaltap.contract.dto;
+#                      zero framework, reflection, serialization, or validation dependencies
+# - Pipeline Gates:    1) Spec & boundary checks
+#                      2) mvn -B -U -s "${MAVEN_SETTINGS}" clean verify
 # ==============================================================================
 
 name: CI — OpenAPI & DTO Verification
@@ -28,9 +26,44 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+  MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+
 jobs:
+  enforce-spec:
+    name: Spec & Architecture Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Verify Build & Contract Boundaries
+        run: |
+          set -euo pipefail
+
+          # 1. Maven coordinates & Java 24 release target
+          grep -q "<groupId>com.festivaltap</groupId>" pom.xml
+          grep -q "<artifactId>api-contract</artifactId>" pom.xml
+          grep -q "<maven.compiler.release>24</maven.compiler.release>" pom.xml
+
+          # 2. Canonical OpenAPI spec & custom Mustache template exist
+          test -f src/main/resources/openapi.yaml
+          test -f src/main/openapi-templates/model.mustache
+
+          # 3. JPMS module declaration & strict exports boundary
+          test -f src/main/java/module-info.java
+          grep -q "module com.festivaltap.contract" src/main/java/module-info.java
+          grep -q "exports com.festivaltap.contract.dto;" src/main/java/module-info.java
+          if grep -E "requires .*(jackson|gson|spring|jakarta|javax|slf4j|log4j|aws|persistence|ports|core)" src/main/java/module-info.java; then
+            echo "CONTRACT VIOLATION: module-info.java requires a forbidden module"
+            exit 1
+          fi
+
   verify-contract:
     name: Validate OpenAPI Spec & Compile DTOs
+    needs: enforce-spec
     runs-on: ubuntu-latest
 
     steps:
@@ -42,7 +75,33 @@ jobs:
         with:
           java-version: '24'
           distribution: 'temurin'
-          cache: 'maven'
+
+      - name: Configure Maven settings for GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${MAVEN_SETTINGS}")"
+          cat << 'SETTINGS_EOF' > "${MAVEN_SETTINGS}"
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                                        https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <servers>
+              <server>
+                <id>github</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          SETTINGS_EOF
 
       - name: Validate OpenAPI spec, enforce rules & build DTO JAR
-        run: mvn -B clean verify
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: mvn -B -U -s "${MAVEN_SETTINGS}" clean verify

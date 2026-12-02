@@ -14,8 +14,8 @@
 #   - Extracts `<version>` directly from the Git tag (e.g., `v1.0.0` -> `1.0.0`)
 #     and injects it into pom.xml via `versions:set` so POM version matches
 #     the immutable Git tag.
-#   - Authenticates to GitHub Packages using `GITHUB_TOKEN` configured via
-#     `actions/setup-java` (`server-id: github`).
+#   - Authenticates to GitHub Packages via explicit `${MAVEN_SETTINGS}` using
+#     `${env.GITHUB_ACTOR}` and `${env.GITHUB_TOKEN}` (consistent with core).
 # ==============================================================================
 
 name: Release — Publish Contract JAR & OpenAPI Spec
@@ -33,6 +33,10 @@ permissions:
   contents: write
   packages: write
 
+env:
+  MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
+  MAVEN_SETTINGS: ${{ github.workspace }}/.github/maven-settings.xml
+
 jobs:
   publish-contract:
     name: Publish DTO JAR & OpenAPI Spec
@@ -44,15 +48,34 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 24 (Temurin) & GitHub Packages auth
+      - name: Set up JDK 24 (Temurin)
         uses: actions/setup-java@v5
         with:
           java-version: '24'
           distribution: 'temurin'
-          server-id: github
-          server-username: ${{ github.actor }}
-          server-password: ${{ secrets.GITHUB_TOKEN }}
-          cache: 'maven'
+
+      - name: Configure Maven settings for GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${MAVEN_SETTINGS}")"
+          cat << 'SETTINGS_EOF' > "${MAVEN_SETTINGS}"
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                                        https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <servers>
+              <server>
+                <id>github</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+          </settings>
+          SETTINGS_EOF
 
       - name: Derive SemVer version from Git tag
         id: semver
@@ -63,12 +86,14 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Set Maven project version to ${{ steps.semver.outputs.version }}
-        run: mvn -B versions:set -DnewVersion="${{ steps.semver.outputs.version }}" -DgenerateBackupPoms=false
+        run: mvn -B -s "${MAVEN_SETTINGS}" versions:set -DnewVersion="${{ steps.semver.outputs.version }}" -DgenerateBackupPoms=false
 
       - name: Deploy DTO JAR to GitHub Packages
         env:
+          GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: mvn -B clean deploy
+        shell: bash
+        run: mvn -B -s "${MAVEN_SETTINGS}" clean deploy
 
       - name: Create GitHub Release & attach openapi.yaml
         env:
