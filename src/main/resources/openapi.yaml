@@ -3,7 +3,7 @@ info:
   title: Beer Tap Dispenser API
   description: >
     API to manage beer dispensers, simulate tap open/close and query usage statistics.
-  version: 1.0.0
+  version: 1.1.0
 
 servers:
   - url: http://localhost:8080/api/v1
@@ -11,8 +11,19 @@ servers:
 
 paths:
   /dispenser:
+    # =========================================================================
+    # Endpoint: POST /dispenser
+    # Action: Registers a new beer dispenser into the system with a specific
+    #         flow rate. Generates a unique ID for the physical tap.
+    # In:  ApiCreateDispenserRequest (flow_volume)
+    # Out: ApiDispenser (generated id, flow_volume, status)
+    # =========================================================================
     post:
       summary: Create a new dispenser
+      description: >
+        Registers a new beer dispenser in the system.
+        **In:** `ApiCreateDispenserRequest` (`flow_volume`).
+        **Out:** `ApiDispenser` (generated `id`, `flow_volume`, `status`).
       operationId: createTap
       tags:
         - Dispenser
@@ -35,8 +46,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+
+    # =========================================================================
+    # Endpoint: GET /dispenser
+    # Action: Retrieves the complete list of all dispensers currently registered
+    #         in the system along with their configurations.
+    # In:  None
+    # Out: Array of ApiDispenser objects
+    # =========================================================================
     get:
       summary: List all dispensers
+      description: >
+        Retrieves a list of all registered dispensers.
+        **In:** None.
+        **Out:** Array of `ApiDispenser` objects.
       operationId: listTaps
       tags:
         - Dispenser
@@ -51,8 +74,21 @@ paths:
                   $ref: '#/components/schemas/ApiDispenser'
 
   /dispenser/{id}/status:
+    # =========================================================================
+    # Endpoint: PUT /dispenser/{id}/status
+    # Action: Opens or closes a specific beer tap. It registers the start/stop
+    #         pour event using the client-provided timestamp to ensure accurate
+    #         volume and cost calculations. Rejects the request if the tap is
+    #         already in the requested state.
+    # In:  Path parameter {id} + ApiStatusChangeRequest (status, updated_at)
+    # Out: HTTP 204 No Content on success
+    # =========================================================================
     put:
       summary: Change the dispenser status (open/close)
+      description: >
+        Updates the status of a specific tap to start or stop a pour session.
+        **In:** `ApiStatusChangeRequest` (`status`, `updated_at`).
+        **Out:** HTTP 204 No Content on success.
       operationId: changeTapStatus
       tags:
         - Dispenser
@@ -93,8 +129,20 @@ paths:
                 $ref: '#/components/schemas/ApiErrorResponse'
 
   /dispenser/{id}/spending:
+    # =========================================================================
+    # Endpoint: GET /dispenser/{id}/spending
+    # Action: Replays all recorded pour events for a specific tap to calculate
+    #         the total volume dispensed, the total amount spent, and the
+    #         monetary cost breakdown per session.
+    # In:  Path parameter {id}
+    # Out: ApiSpendingResponse (total amount, and usages array)
+    # =========================================================================
     get:
       summary: Get usage statistics for a dispenser
+      description: >
+        Calculates and retrieves the usage and billing report for a specific dispenser.
+        **In:** Path parameter `id`.
+        **Out:** `ApiSpendingResponse` (total `amount`, and `usages` array).
       operationId: getTapSpending
       tags:
         - Dispenser
@@ -143,7 +191,7 @@ components:
       properties:
         id:
           type: string
-#          format: uuid // may be any hardware format MAC, IMEI, PPID, Serial Number
+          #          format: uuid // may be any hardware format MAC, IMEI, PPID, Serial Number
           description: Unique identifier of the dispenser
         flow_volume:
           type: number
@@ -215,6 +263,20 @@ components:
         total_spent:
           type: number
           format: double
+
+        # --- NEW OPTIONAL FIELDS FOR US-09 ---
+        volume_dispensed:
+          type: number
+          format: double
+          description: Total volume of beer dispensed in liters
+        beer_price:
+          type: number
+          format: double
+          description: Price per liter of beer at the time of pouring
+        total_price:
+          type: number
+          format: double
+          description: Total price charged (total_spent * beer_price)
 
     ApiErrorResponse:
       type: object
